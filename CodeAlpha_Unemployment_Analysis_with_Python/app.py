@@ -1,482 +1,143 @@
 import streamlit as st
 import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
 from pathlib import Path
 
-# ---------------------------------------------------------
-# Page configuration
-# ---------------------------------------------------------
-st.set_page_config(
-    page_title="Unemployment Analysis Dashboard",
-    page_icon="📊",
-    layout="wide"
-)
+from analysis import clean_data, regional_summary, monthly_summary, matched_comparison, RATE, PARTICIPATION, AREA
 
-# ---------------------------------------------------------
-# Custom styling
-# ---------------------------------------------------------
+st.set_page_config(page_title="Unemployment Analysis Dashboard", page_icon="📊", layout="wide")
 st.markdown("""
 <style>
-    .main-title {
-        font-size: 2.2rem;
-        font-weight: 700;
-        margin-bottom: 0.2rem;
-    }
-    .subtitle {
-        color: #6b7280;
-        margin-bottom: 1.5rem;
-    }
-    .insight-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 14px;
-        margin: 12px 0;
-    }
-    .insight-box {
-        padding: 16px 18px;
-        border-radius: 8px;
-        background: #f5f7f6;
-        border: 1px solid #dce5e0;
-        border-left: 4px solid #27836f;
-        min-width: 0;
-    }
-    .insight-box h4 {
-        margin: 0 0 8px;
-        color: #174d42;
-    }
-    .insight-box p {
-        margin: 0;
-        line-height: 1.55;
-        color: #334155;
-    }
-    @media (max-width: 700px) {
-        .insight-grid {
-            grid-template-columns: 1fr;
-        }
-    }
+[data-testid="stMetric"] {border:1px solid #276d61; border-radius:14px; padding:.9rem; min-width:0}
+[data-testid="stMetricLabel"] {white-space:normal; overflow-wrap:anywhere}
+.analysis-header {padding:1.7rem 1.9rem; border:1px solid #2b795f; border-radius:20px;
+    color:white;background:linear-gradient(135deg,#103d3b,#1d6556);margin-bottom:1.3rem}
+.analysis-kicker {font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;opacity:.87}
+.analysis-title {font-size:clamp(1.55rem,4vw,2.8rem);font-weight:800;margin:.2rem 0}
+.analysis-subtitle {max-width:62ch;font-size:1rem;opacity:.96}
 </style>
+<div class="analysis-header"><div class="analysis-kicker">Exploratory data analysis / India</div>
+<div class="analysis-title">Unemployment observatory</div>
+<div class="analysis-subtitle">Explore monthly regional observations, data quality, and changes across the 2020 period. This is a descriptive educational analysis, not a national unemployment estimate.</div></div>
 """, unsafe_allow_html=True)
 
-# ---------------------------------------------------------
-# Helper functions
-# ---------------------------------------------------------
-REQUIRED_COLUMNS = [
-    "Region",
-    "Date",
-    "Frequency",
-    "Estimated Unemployment Rate (%)",
-    "Estimated Employed",
-    "Estimated Labour Participation Rate (%)",
-    "Region.1",
-    "longitude",
-    "latitude"
-]
-
-
-def clean_data(df):
-    """Apply the same cleaning/preprocessing used in the notebook."""
-    df = df.copy()
-
-    # Remove extra spaces from column names
-    df.columns = df.columns.str.strip()
-
-    # Convert Date to datetime
-    if "Date" in df.columns:
-        df["Date"] = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
-
-        # Separate month and year
-        df["Month"] = df["Date"].dt.month_name()
-        df["Year"] = df["Date"].dt.year
-
-    return df
-
-
-def load_data():
-    default_file = Path(__file__).resolve().parent / "Unemployment_Rate_upto_11_2020.csv"
-    if default_file.exists():
-        return pd.read_csv(default_file)
-
-    return None
-
-
-# ---------------------------------------------------------
-# Header
-# ---------------------------------------------------------
-st.markdown(
-    '<div class="main-title">📊 Unemployment Rate Analysis Dashboard</div>',
-    unsafe_allow_html=True
-)
-st.markdown(
-    '<div class="subtitle">Interactive Streamlit UI based on the original EDA notebook</div>',
-    unsafe_allow_html=True
-)
-
-# ---------------------------------------------------------
-# Load dataset
-# ---------------------------------------------------------
-raw_data = load_data()
-
-if raw_data is None:
-    st.error(
-        "Dataset not found. Place `Unemployment_Rate_upto_11_2020.csv` "
-        "in the same folder as `app.py`."
-    )
-    st.stop()
-
-# Keep a copy before preprocessing
-original_data = raw_data.copy()
-
-# Clean/preprocess
-data = clean_data(raw_data)
-
-# Check required columns
-missing_columns = [col for col in REQUIRED_COLUMNS if col not in data.columns]
-
-if missing_columns:
-    st.error("The uploaded CSV does not match the expected dataset structure.")
-    st.write("Missing columns:")
-    st.write(missing_columns)
-    st.stop()
-
-# ---------------------------------------------------------
-# Sidebar
-# ---------------------------------------------------------
+default_file = Path(__file__).with_name("Unemployment_Rate_upto_11_2020.csv")
 with st.sidebar:
-    st.markdown("### Unemployment / India")
-    st.caption("Dashboard dataset snapshot")
-    st.divider()
-    st.metric("Observations", f"{len(data):,}")
-    st.metric("Regions", data["Region"].nunique())
-    st.caption(
-        f"Coverage: {data['Date'].min():%b %Y} to {data['Date'].max():%b %Y}"
-    )
-    st.caption("Source: Unemployment_Rate_upto_11_2020.csv")
+    st.header("Data workspace")
+    uploaded = st.file_uploader("Upload unemployment CSV", type=["csv"])
+    source = uploaded.name if uploaded is not None else default_file.name
+    st.caption("Use the original bundled dataset or a CSV with the same columns.")
+try:
+    raw = pd.read_csv(uploaded if uploaded is not None else default_file)
+    data, quality = clean_data(raw)
+except (OSError, ValueError, pd.errors.ParserError) as exc:
+    st.error(f"Could not analyse this dataset: {exc}")
+    st.stop()
 
-# ---------------------------------------------------------
-# Top metrics
-# ---------------------------------------------------------
-avg_unemployment = data["Estimated Unemployment Rate (%)"].mean()
-max_unemployment = data["Estimated Unemployment Rate (%)"].max()
-total_employed = data["Estimated Employed"].sum()
-regions_count = data["Region"].nunique()
+if data.empty:
+    st.warning("No valid region, month and unemployment-rate observations remain.")
+    st.stop()
 
-m1, m2, m3, m4 = st.columns(4)
+with st.sidebar:
+    st.caption(f"Active dataset: {source}")
+    areas = sorted(data[AREA].dropna().unique().tolist())
+    selected_areas = st.multiselect("Areas", areas, help="Leave empty for all areas.")
+    area_data = data[data[AREA].isin(selected_areas)] if selected_areas else data
+    regions = sorted(area_data["Region"].dropna().unique().tolist())
+    selected_regions = st.multiselect("Regions", regions, help="Leave empty for all regions.")
+    filtered = area_data[area_data["Region"].isin(selected_regions)] if selected_regions else area_data
+    if not filtered.empty:
+        months = sorted(filtered["Month"].unique())
+        if len(months) > 1:
+            date_start, date_end = st.select_slider("Month range", options=months,
+                value=(months[0], months[-1]), format_func=lambda x: pd.Timestamp(x).strftime("%b %Y"))
+            filtered = filtered[filtered["Month"].between(date_start, date_end)]
 
-m1.metric("Average Unemployment", f"{avg_unemployment:.2f}%")
-m2.metric("Highest Unemployment", f"{max_unemployment:.2f}%")
-m3.metric("Total Estimated Employed", f"{total_employed:,.0f}")
-m4.metric("Regions", f"{regions_count}")
+if filtered.empty:
+    st.warning("No observations match these filters.")
+    st.stop()
 
-st.divider()
+region = regional_summary(filtered)
+monthly = monthly_summary(filtered)
+metrics = st.columns(4)
+metrics[0].metric("Mean observed rate", f"{filtered[RATE].mean():.2f}%")
+metrics[1].metric("Highest observed rate", f"{filtered[RATE].max():.2f}%")
+metrics[2].metric("Region-month records", f"{len(filtered):,}")
+metrics[3].metric("Regions represented", f"{filtered['Region'].nunique():,}")
+st.caption("All means are unweighted over the selected records. Employment counts are intentionally not summed across months: the same workers may be counted repeatedly.")
 
-# ---------------------------------------------------------
-# Tabs
-# ---------------------------------------------------------
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
-    "📋 Overview",
-    "🧹 Cleaning",
-    "🌍 Regional Analysis",
-    "📈 Trend",
-    "🦠 COVID-19 Impact",
-    "💡 Insights"
-])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["Overview", "Data quality", "Regional comparison", "Monthly trends", "Matched month comparison"])
 
-# ---------------------------------------------------------
-# TAB 1 - Overview
-# ---------------------------------------------------------
 with tab1:
-    st.subheader("Dataset Overview")
+    st.subheader("Selected observations")
+    st.caption(f"{filtered['Month'].min():%b %Y} – {filtered['Month'].max():%b %Y}")
+    st.dataframe(filtered, hide_index=True, width="stretch")
+    st.download_button("Download filtered CSV", filtered.to_csv(index=False).encode("utf-8"),
+                       file_name="unemployment_selected.csv", mime="text/csv")
+    st.subheader("Data dictionary")
+    st.markdown("- **Region** and **Area:** geographic labels from the supplied CSV.\n"
+                "- **Estimated Unemployment Rate (%):** observed regional rate.\n"
+                "- **Estimated Employed:** per-record estimate, not unique people across months.\n"
+                "- **Labour participation rate (%):** observed regional participation rate.\n"
+                "- **Month:** reporting month extracted from the date.")
 
-    c1, c2 = st.columns(2)
-
-    with c1:
-        st.markdown("#### First 5 Rows")
-        st.dataframe(data.head(), use_container_width=True)
-
-    with c2:
-        st.markdown("#### Last 5 Rows")
-        st.dataframe(data.tail(), use_container_width=True)
-
-    st.markdown("#### Dataset Information")
-
-    info_df = pd.DataFrame({
-        "Property": [
-            "Rows",
-            "Columns",
-            "Date Range",
-            "Regions",
-            "Missing Values",
-            "Duplicate Rows"
-        ],
-        "Value": [
-            len(data),
-            len(data.columns),
-            f"{data['Date'].min().date()} → {data['Date'].max().date()}",
-            data["Region"].nunique(),
-            int(data.isna().sum().sum()),
-            int(data.duplicated().sum())
-        ]
-    })
-
-    st.dataframe(info_df, use_container_width=True, hide_index=True)
-
-    st.markdown("#### Column Data Types")
-    dtype_df = pd.DataFrame({
-        "Column": data.columns,
-        "Data Type": data.dtypes.astype(str).values
-    })
-    st.dataframe(dtype_df, use_container_width=True, hide_index=True)
-
-# ---------------------------------------------------------
-# TAB 2 - Cleaning
-# ---------------------------------------------------------
 with tab2:
-    st.subheader("Data Cleaning & Preprocessing")
+    st.subheader("Data quality and cleaning")
+    a,b,c,d=st.columns(4)
+    a.metric("Raw rows",quality["raw_rows"])
+    b.metric("Exact duplicates removed",quality["duplicates"])
+    c.metric("Invalid observations excluded",quality["excluded"])
+    d.metric("Missing cells in raw CSV",quality["missing_cells"])
+    st.dataframe(quality["missing_by_column"].rename("Missing cells").rename_axis("Column").reset_index(),
+                 hide_index=True,width="stretch")
+    st.caption("Dates and numeric fields were validated; records lacking a usable date, region or rate were excluded. Duplicate region-month keys are rejected instead of silently double counted.")
+    with st.expander("Original CSV preview (before cleaning)"):
+        st.dataframe(raw.head(10),hide_index=True,width="stretch")
 
-    missing_values = data.isna().sum()
-    duplicate_count = data.duplicated().sum()
-
-    c1, c2 = st.columns(2)
-
-    with c1:
-        st.metric("Total Missing Values", int(missing_values.sum()))
-
-    with c2:
-        st.metric("Duplicate Rows", int(duplicate_count))
-
-    st.markdown("#### Missing Values by Column")
-    missing_df = missing_values.reset_index()
-    missing_df.columns = ["Column", "Missing Values"]
-    st.dataframe(missing_df, use_container_width=True, hide_index=True)
-
-    st.markdown("#### Process Applied")
-    st.success("Column names were stripped of extra spaces.")
-    st.success("Date was converted to datetime format.")
-    st.success("Month and Year were extracted from Date.")
-
-    st.markdown("#### Processed Dataset")
-    st.dataframe(data.head(10), use_container_width=True)
-
-# ---------------------------------------------------------
-# TAB 3 - Regional Analysis
-# ---------------------------------------------------------
 with tab3:
-    st.subheader("Average Unemployment Rate by Region")
+    st.subheader("Mean observed rate by region")
+    st.caption("A region's mean uses its recorded months, which may differ between regions. The table includes month counts.")
+    st.bar_chart(region.set_index("Region")["Mean rate (%)"],horizontal=True)
+    st.dataframe(region,hide_index=True,width="stretch",column_config={"Mean rate (%)":st.column_config.NumberColumn(format="%.2f%%")})
+    if len(region)>1:
+        st.info(f"Highest observed regional mean: {region.iloc[0]['Region']} ({region.iloc[0]['Mean rate (%)']:.2f}%). "
+                f"Lowest: {region.iloc[-1]['Region']} ({region.iloc[-1]['Mean rate (%)']:.2f}%).")
 
-    region_summary = (
-        data.groupby("Region")["Estimated Unemployment Rate (%)"]
-        .mean()
-        .reset_index()
-        .sort_values(
-            by="Estimated Unemployment Rate (%)",
-            ascending=False
-        )
-    )
-
-    st.dataframe(
-        region_summary,
-        use_container_width=True,
-        hide_index=True
-    )
-
-    st.markdown("#### Regional Comparison")
-
-    fig, ax = plt.subplots(figsize=(12, 7))
-
-    sns.barplot(
-        data=region_summary,
-        x="Estimated Unemployment Rate (%)",
-        y="Region",
-        ax=ax
-    )
-
-    ax.set_xlabel("Average Unemployment Rate (%)")
-    ax.set_ylabel("Region")
-    ax.set_title("Average Unemployment Rate by Region")
-
-    st.pyplot(fig, use_container_width=True)
-    plt.close(fig)
-
-    # Optional filter
-    st.markdown("#### Explore a Region")
-
-    selected_region = st.selectbox(
-        "Select Region",
-        ["All Regions"] + sorted(data["Region"].unique().tolist())
-    )
-
-    if selected_region != "All Regions":
-        region_data = data[data["Region"] == selected_region]
-
-        c1, c2 = st.columns(2)
-
-        with c1:
-            st.metric(
-                "Average Unemployment",
-                f"{region_data['Estimated Unemployment Rate (%)'].mean():.2f}%"
-            )
-
-        with c2:
-            st.metric(
-                "Average Labour Participation",
-                f"{region_data['Estimated Labour Participation Rate (%)'].mean():.2f}%"
-            )
-
-        st.dataframe(region_data, use_container_width=True)
-
-# ---------------------------------------------------------
-# TAB 4 - Overall Trend
-# ---------------------------------------------------------
 with tab4:
-    st.subheader("Unemployment Rate Over Time")
+    st.subheader("Monthly observed mean")
+    st.line_chart(monthly.set_index("Month")["Mean rate (%)"])
+    st.dataframe(monthly,hide_index=True,width="stretch",
+                 column_config={"Mean rate (%)":st.column_config.NumberColumn(format="%.2f%%")})
+    st.caption("Region coverage may vary by month. A change in the monthly mean can reflect different coverage as well as changing rates. Use the matched comparison for the same regions.")
+    if filtered[AREA].notna().any():
+        by_area=filtered.dropna(subset=[AREA]).groupby(["Month",AREA])[RATE].mean().unstack()
+        st.subheader("Monthly unweighted mean by area")
+        st.line_chart(by_area)
 
-    fig, ax = plt.subplots(figsize=(12, 6))
-
-    sns.lineplot(
-        data=data,
-        x="Date",
-        y="Estimated Unemployment Rate (%)",
-        hue="Region.1",
-        ax=ax
-    )
-
-    ax.set_title("Unemployment Rate Over Time by Region Area")
-    ax.set_xlabel("Date")
-    ax.set_ylabel("Unemployment Rate (%)")
-    ax.legend(title="Region Area", bbox_to_anchor=(1.02, 1), loc="upper left")
-
-    st.pyplot(fig, use_container_width=True)
-    plt.close(fig)
-
-    st.markdown("#### Filter Trend by Region Area")
-
-    area_options = ["All"] + sorted(data["Region.1"].dropna().unique().tolist())
-    selected_area = st.selectbox("Region Area", area_options)
-
-    if selected_area != "All":
-        filtered_data = data[data["Region.1"] == selected_area]
-    else:
-        filtered_data = data
-
-    fig2, ax2 = plt.subplots(figsize=(12, 5))
-
-    sns.lineplot(
-        data=filtered_data,
-        x="Date",
-        y="Estimated Unemployment Rate (%)",
-        hue="Region",
-        ax=ax2
-    )
-
-    ax2.set_title(
-        f"Unemployment Trend - {selected_area}"
-        if selected_area != "All"
-        else "Unemployment Trend - All Areas"
-    )
-    ax2.set_xlabel("Date")
-    ax2.set_ylabel("Unemployment Rate (%)")
-
-    st.pyplot(fig2, use_container_width=True)
-    plt.close(fig2)
-
-# ---------------------------------------------------------
-# TAB 5 - COVID-19 Impact
-# ---------------------------------------------------------
 with tab5:
-    st.subheader("COVID-19 Impact Analysis")
-
-    monthly_summary = (
-        data.groupby("Month")["Estimated Unemployment Rate (%)"]
-        .mean()
-        .reindex([
-            "January", "February", "March", "April", "May", "June",
-            "July", "August", "September", "October", "November", "December"
-        ])
-        .dropna()
-        .reset_index()
-    )
-
-    st.markdown("#### Monthly Average Unemployment Rate")
-
-    st.dataframe(
-        monthly_summary,
-        use_container_width=True,
-        hide_index=True
-    )
-
-    fig, ax = plt.subplots(figsize=(12, 6))
-
-    sns.barplot(
-        data=monthly_summary,
-        x="Month",
-        y="Estimated Unemployment Rate (%)",
-        ax=ax
-    )
-
-    ax.set_title("Monthly Average Unemployment Rate (Covid-19 Period)")
-    ax.set_xlabel("Month")
-    ax.set_ylabel("Average Unemployment Rate (%)")
-    ax.tick_params(axis="x", rotation=45)
-
-    st.pyplot(fig, use_container_width=True)
-    plt.close(fig)
-
-# ---------------------------------------------------------
-# TAB 6 - Insights
-# ---------------------------------------------------------
-with tab6:
-    st.subheader("Key Insights & Conclusions")
-
-    highest_region_row = region_summary.iloc[0]
-    lowest_region_row = region_summary.iloc[-1]
-    regional_spread = (
-        highest_region_row["Estimated Unemployment Rate (%)"]
-        - lowest_region_row["Estimated Unemployment Rate (%)"]
-    )
-
-    insight_metric_1, insight_metric_2, insight_metric_3 = st.columns(3)
-    insight_metric_1.metric(
-        "Highest regional average",
-        f"{highest_region_row['Estimated Unemployment Rate (%)']:.2f}%",
-        str(highest_region_row["Region"])
-    )
-    insight_metric_2.metric(
-        "Lowest regional average",
-        f"{lowest_region_row['Estimated Unemployment Rate (%)']:.2f}%",
-        str(lowest_region_row["Region"])
-    )
-    insight_metric_3.metric("Difference between regions", f"{regional_spread:.2f} pp")
-
-    st.markdown(
-        f"""
-        <div class="insight-grid">
-            <div class="insight-box">
-                <h4>COVID-19 period</h4>
-                <p>Unemployment rose around the 2020 lockdown period, showing the scale of the disruption across the recorded months.</p>
-            </div>
-            <div class="insight-box">
-                <h4>Regional variation</h4>
-                <p><b>{highest_region_row['Region']}</b> has the highest average rate, while <b>{lowest_region_row['Region']}</b> has the lowest in this dataset.</p>
-            </div>
-            <div class="insight-box">
-                <h4>Policy direction</h4>
-                <p>Targeted emergency support and access to remote-work infrastructure can help sectors with lower resilience during major economic disruptions.</p>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-    st.markdown("#### Highest Average Unemployment Regions")
-    st.dataframe(
-        region_summary.head(10),
-        use_container_width=True,
-        hide_index=True
-    )
-
-# ---------------------------------------------------------
-# Footer
-# ---------------------------------------------------------
+    st.subheader("Compare two months using the same regions")
+    options=[pd.Timestamp(x) for x in sorted(filtered["Month"].unique())]
+    if len(options)<2:
+        st.info("Select at least two reporting months in the sidebar.")
+    else:
+        first_default=next((i for i,x in enumerate(options) if x==pd.Timestamp("2020-03-01")),0)
+        second_default=next((i for i,x in enumerate(options) if x==pd.Timestamp("2020-04-01")),len(options)-1)
+        c1,c2=st.columns(2)
+        first=c1.selectbox("First month",options,index=first_default,format_func=lambda x:x.strftime("%b %Y"))
+        second=c2.selectbox("Second month",options,index=second_default,format_func=lambda x:x.strftime("%b %Y"))
+        if first==second:
+            st.warning("Choose two different months.")
+        else:
+            result,pairs=matched_comparison(filtered,first,second)
+            if result is None:
+                st.info("No matching regions are represented in both months.")
+            else:
+                x1,x2,x3,x4=st.columns(4)
+                x1.metric("Matched regions",result["matched_regions"])
+                x2.metric(first.strftime("%b %Y"),f"{result['first']:.2f}%")
+                x3.metric(second.strftime("%b %Y"),f"{result['second']:.2f}%")
+                x4.metric("Change",f"{result['change']:+.2f} pp")
+                st.bar_chart(pairs.set_index("Region")["Change (pp)"],horizontal=True)
+                st.dataframe(pairs,hide_index=True,width="stretch")
+                st.caption("Both rates are unweighted means for the same regions. The difference is in percentage points (pp), not relative percent. The observational comparison cannot establish what caused the change.")
 st.divider()
-st.caption("Unemployment Rate Analysis Dashboard • Built with Streamlit, Pandas, Matplotlib & Seaborn")
+st.caption("Educational project • Built with Streamlit and Pandas • Original notebook retained")
