@@ -1,118 +1,30 @@
 import streamlit as st
 import pandas as pd
-import joblib
 from pathlib import Path
 
-# ---------------------------------------------------
-# PAGE CONFIG
-# ---------------------------------------------------
-
-st.set_page_config(
-    page_title="Iris Flower Classifier",
-    page_icon="🌸",
-    layout="wide"
-)
+from prediction import FEATURE_COLUMNS, SAMPLES, load_models, predict
 
 BASE_DIR = Path(__file__).resolve().parent
-FEATURE_COLUMNS = [
-    "SepalLengthCm",
-    "SepalWidthCm",
-    "PetalLengthCm",
-    "PetalWidthCm",
-]
-
-# ---------------------------------------------------
-# CUSTOM CSS
-# ---------------------------------------------------
+st.set_page_config(page_title="Iris Flower Classifier", page_icon="🌸", layout="wide")
 
 st.markdown("""
 <style>
-
-    .main {
-        background: linear-gradient(135deg, #f7fbf9 0%, #eef5f8 100%);
-    }
-
-    .title {
-        text-align: center;
-        font-size: 45px;
-        font-weight: 800;
-        color: #2c3e50;
-        margin-bottom: 5px;
-    }
-
-    .subtitle {
-        text-align: center;
-        font-size: 18px;
-        color: #64748b;
-        margin-bottom: 35px;
-    }
-
-    .prediction-box {
-        padding: 25px;
-        border-radius: 20px;
-        background: white;
-        box-shadow: 0 8px 25px rgba(0,0,0,0.08);
-        text-align: center;
-        margin-top: 25px;
-    }
-
-    .section-note {
-        color: #64748b;
-        margin-top: -10px;
-        margin-bottom: 18px;
-    }
-
-    .flower-name {
-        font-size: 32px;
-        font-weight: 800;
-        margin-top: 10px;
-    }
-
-    .info-card {
-    padding: 20px;
-    border-radius: 15px;
-    background: white;
-    color: #111827 !important;
-    box-shadow: 0 5px 20px rgba(0,0,0,0.12);
-    text-align: center;
-    }
-
-    .info-card h3 {
-    color: #111827 !important;
-    font-size: 30px;
-    margin: 0;
-    }
-
-    .info-card p {
-    color: #4b5563 !important;
-    font-size: 16px;
-    margin-top: 8px;
-    }
-
-    .stButton > button {
-        width: 100%;
-        border-radius: 12px;
-        padding: 12px;
-        font-size: 18px;
-        font-weight: 700;
-    }
-
+.iris-hero {background:linear-gradient(125deg,#183e32,#387458);color:white;padding:1.8rem;
+    border-radius:22px;margin-bottom:1rem;}
+.iris-kicker {font-size:.78rem;letter-spacing:.13em;text-transform:uppercase;opacity:.9}
+.iris-title {font-size:clamp(1.65rem,4vw,2.8rem);font-weight:800;line-height:1.15;margin:.35rem 0}
+.iris-copy {font-size:1rem;max-width:62ch;opacity:.95}
+[data-testid="stMetric"] {border:1px solid #327453;border-radius:16px;padding:1rem;min-width:0}
 </style>
+<div class="iris-hero"><div class="iris-kicker">Machine learning / species classification</div>
+<div class="iris-title">Iris flower classifier</div>
+<div class="iris-copy">Four measurements in centimeters help the original Logistic Regression model estimate which of the three Iris species a flower resembles.</div></div>
 """, unsafe_allow_html=True)
 
 
-# ---------------------------------------------------
-# LOAD MODEL
-# ---------------------------------------------------
-
 @st.cache_resource
-def load_models():
-
-    model = joblib.load(BASE_DIR / "best_model.pkl")
-    scaler = joblib.load(BASE_DIR / "scaler.pkl")
-    encoder = joblib.load(BASE_DIR / "label_encoder.pkl")
-
-    return model, scaler, encoder
+def cached_models():
+    return load_models(BASE_DIR)
 
 
 @st.cache_data
@@ -120,314 +32,95 @@ def load_dataset():
     return pd.read_csv(BASE_DIR / "Iris.csv")
 
 
-model, scaler, encoder = load_models()
-dataset = load_dataset()
-
-
-# ---------------------------------------------------
-# HEADER
-# ---------------------------------------------------
-
-st.markdown(
-    '<div class="title">🌸 Iris Flower Classification</div>',
-    unsafe_allow_html=True
-)
-
-st.markdown(
-    '<div class="subtitle">'
-    'Machine Learning based Iris Flower Species Prediction'
-    '</div>',
-    unsafe_allow_html=True
-)
-
-
-# ---------------------------------------------------
-# SIDEBAR
-# ---------------------------------------------------
+try:
+    models = cached_models()
+    dataset = load_dataset()
+except (OSError, ImportError, ValueError) as exc:
+    st.error("Could not load the original saved model or dataset. Install the version in requirements.txt and keep the three bundled model files next to App.py.")
+    st.stop()
 
 with st.sidebar:
-
-    st.header("🌸 About")
-
-    st.write(
-        """
-        This application uses a **Logistic Regression**
-        machine learning model to classify Iris flowers.
-
-        Enter the flower measurements and click
-        **Predict Flower**.
-        """
-    )
-
+    st.header("Model details")
+    st.markdown("**Algorithm:** Logistic Regression\n\n**Preprocessing:** StandardScaler\n\n**Output:** Three species")
+    st.caption("This uses the original trained artifacts. A predicted probability is not a validation accuracy or a guarantee.")
     st.divider()
+    st.write("Classes")
+    st.write("• Iris-setosa\n\n• Iris-versicolor\n\n• Iris-virginica")
 
-    st.subheader("🤖 Model")
-
-    st.info("Logistic Regression")
-
-    st.subheader("🌺 Classes")
-
-    st.write("• Iris-setosa")
-    st.write("• Iris-versicolor")
-    st.write("• Iris-virginica")
-
-
-# ---------------------------------------------------
-# INPUT SECTION
-# ---------------------------------------------------
-
-st.subheader("🌱 Enter Flower Measurements")
-
-st.markdown(
-    "Provide the measurements of the flower in centimeters."
-    " Use a known sample or adjust each value below.",
-    unsafe_allow_html=True
-)
-
-sample_options = {
-    "Custom measurements": None,
-    "Iris-setosa example": [5.1, 3.5, 1.4, 0.2],
-    "Iris-versicolor example": [6.0, 2.9, 4.5, 1.5],
-    "Iris-virginica example": [6.5, 3.0, 5.2, 2.0],
-}
-
-if "measurement_values" not in st.session_state:
-    st.session_state.measurement_values = sample_options["Custom measurements"] or [5.1, 3.5, 1.4, 0.2]
+overview, explore=st.tabs(["Predict a flower", "Explore dataset"])
+keys=["sepal_length","sepal_width","petal_length","petal_width"]
+labels=["Sepal length","Sepal width","Petal length","Petal width"]
+defaults=SAMPLES["Iris-setosa example"]
+for key,value in zip(keys,defaults):
+    if key not in st.session_state:
+        st.session_state[key]=float(value)
+if "prediction_result" not in st.session_state:
+    st.session_state.prediction_result=None
 
 
 def apply_sample():
-    values = sample_options[st.session_state.sample_choice]
-    if values:
-        st.session_state.measurement_values = values
-        for key, value in zip(
-            ["sepal_length", "sepal_width", "petal_length", "petal_width"],
-            values,
-        ):
-            st.session_state[key] = value
-
-selected_sample = st.selectbox(
-    "Quick sample",
-    list(sample_options),
-    key="sample_choice",
-    on_change=apply_sample,
-    help="Load a representative Iris measurement set."
-)
-sample_values = st.session_state.measurement_values
-
-col1, col2 = st.columns(2)
-
-with col1:
-
-    sepal_length = st.number_input(
-        "Sepal Length (cm)",
-        min_value=0.0,
-        max_value=10.0,
-        value=sample_values[0],
-        key="sepal_length",
-        step=0.1
-    )
-
-    sepal_width = st.number_input(
-        "Sepal Width (cm)",
-        min_value=0.0,
-        max_value=10.0,
-        value=sample_values[1],
-        key="sepal_width",
-        step=0.1
-    )
+    chosen=st.session_state.sample_choice
+    if chosen in SAMPLES:
+        for key,value in zip(keys,SAMPLES[chosen]):
+            st.session_state[key]=float(value)
+        st.session_state.prediction_result=None
 
 
-with col2:
-
-    petal_length = st.number_input(
-        "Petal Length (cm)",
-        min_value=0.0,
-        max_value=10.0,
-        value=sample_values[2],
-        key="petal_length",
-        step=0.1
-    )
-
-    petal_width = st.number_input(
-        "Petal Width (cm)",
-        min_value=0.0,
-        max_value=10.0,
-        value=sample_values[3],
-        key="petal_width",
-        step=0.1
-    )
+def custom_changed():
+    st.session_state.sample_choice="Custom measurements"
+    st.session_state.prediction_result=None
 
 
-# ---------------------------------------------------
-# INPUT DATAFRAME
-# ---------------------------------------------------
+with overview:
+    form_col,result_col=st.columns([1.1,1],gap="large")
+    with form_col:
+        st.subheader("Flower measurements")
+        st.selectbox("Load an example",["Custom measurements",*SAMPLES.keys()],
+                     key="sample_choice",on_change=apply_sample)
+        input_cols=st.columns(2)
+        for i,(key,label,feature) in enumerate(zip(keys,labels,FEATURE_COLUMNS)):
+            with input_cols[i%2]:
+                st.number_input(label+" (cm)",min_value=0.01,max_value=20.0,step=0.1,format="%.2f",
+                                key=key,on_change=custom_changed,
+                                help=f"Dataset range: {dataset[feature].min():.1f}–{dataset[feature].max():.1f} cm")
+        vals=[st.session_state[key] for key in keys]
+        outside=[label for label,value,feature in zip(labels,vals,FEATURE_COLUMNS)
+                 if not dataset[feature].min()<=value<=dataset[feature].max()]
+        if outside:
+            st.warning("Outside the observed dataset range: "+", ".join(outside)+
+                       ". The model can extrapolate, but its prediction may be unreliable.")
+        if st.button("Predict flower",type="primary",width="stretch"):
+            try:
+                st.session_state.prediction_result=(vals, predict(models,vals))
+            except (ValueError, TypeError) as exc:
+                st.error(str(exc))
+        with st.expander("View exact model input"):
+            st.dataframe(pd.DataFrame([vals],columns=FEATURE_COLUMNS),hide_index=True,width="stretch")
+    with result_col:
+        st.subheader("Prediction")
+        result=st.session_state.prediction_result
+        if result is None or result[0]!=vals:
+            st.info("Select an example or enter your own measurements, then click Predict flower.")
+        else:
+            species,dist=result[1]
+            st.success(species)
+            st.metric("Model-estimated probability",f"{dist[species]*100:.1f}%")
+            st.caption("This is the model's probability for the selected species, not measured model accuracy. It may be uncalibrated.")
+            probability=pd.DataFrame({"Species":list(dist),"Probability (%)":[v*100 for v in dist.values()]})
+            st.bar_chart(probability.set_index("Species")["Probability (%)"],horizontal=True)
+            st.dataframe(probability,hide_index=True,width="stretch",
+                         column_config={"Probability (%)":st.column_config.NumberColumn(format="%.2f%%")})
 
-input_data = pd.DataFrame(
-    [[
-        sepal_length,
-        sepal_width,
-        petal_length,
-        petal_width
-    ]],
-    columns=FEATURE_COLUMNS
-)
-
-
-# ---------------------------------------------------
-# SHOW INPUT
-# ---------------------------------------------------
-
-with st.expander("🔍 View Input Data"):
-
-    st.dataframe(
-        input_data,
-        use_container_width=True,
-        hide_index=True
-    )
-
-
-# ---------------------------------------------------
-# PREDICTION BUTTON
-# ---------------------------------------------------
-
-st.write("")
-
-if st.button("🔮 Predict Flower", type="primary"):
-
-    # Scale input
-    scaled_data = scaler.transform(input_data)
-
-    # Prediction
-    prediction = model.predict(scaled_data)
-
-    # Convert encoded value back to species name
-    predicted_species = encoder.inverse_transform(prediction)[0]
-
-    # Probability
-    probabilities = model.predict_proba(scaled_data)[0]
-
-    classes = encoder.classes_
-
-    confidence = max(probabilities) * 100
-
-
-    # ---------------------------------------------------
-    # RESULT
-    # ---------------------------------------------------
-
-    st.markdown(
-        '<div class="prediction-box">',
-        unsafe_allow_html=True
-    )
-
-    st.success("Prediction Completed Successfully!")
-
-    st.markdown(
-        f'<div class="flower-name">🌸 {predicted_species}</div>',
-        unsafe_allow_html=True
-    )
-
-    st.metric(
-        "Prediction Confidence",
-        f"{confidence:.2f}%"
-    )
-
-    st.markdown("</div>", unsafe_allow_html=True)
-
-
-    # ---------------------------------------------------
-    # PROBABILITY
-    # ---------------------------------------------------
-
-    st.write("")
-
-    st.subheader("📊 Prediction Probabilities")
-
-    probability_data = pd.DataFrame(
-        {
-            "Flower Species": classes,
-            "Probability": probabilities
-        }
-    )
-
-    probability_data["Probability"] = (
-        probability_data["Probability"] * 100
-    )
-
-    st.dataframe(
-        probability_data.style.format({"Probability": "{:.2f}%"}),
-        use_container_width=True,
-        hide_index=True,
-    )
-
-    st.bar_chart(probability_data.set_index("Flower Species"))
-
-
-# ---------------------------------------------------
-# DATASET INFORMATION
-# ---------------------------------------------------
-
+with explore:
+    st.subheader("Bundled Iris data")
+    cols=st.columns(3)
+    cols[0].metric("Rows",len(dataset))
+    cols[1].metric("Input features",len(FEATURE_COLUMNS))
+    cols[2].metric("Species",dataset["Species"].nunique())
+    st.caption("Dataset overview only. The original notebook contains the training and evaluation workflow, preserved unchanged.")
+    selection=st.multiselect("Filter species",sorted(dataset["Species"].unique()))
+    selected=dataset[dataset["Species"].isin(selection)] if selection else dataset
+    st.scatter_chart(selected,x="PetalLengthCm",y="PetalWidthCm",color="Species")
+    st.dataframe(selected,hide_index=True,width="stretch")
 st.divider()
-
-st.subheader("📚 Iris Dataset")
-
-info1, info2, info3, info4 = st.columns(4)
-
-with info1:
-    st.markdown(
-        f'<div class="info-card">'
-        f'<h3>🌿 {len(dataset)}</h3>'
-        '<p>Total Samples</p>'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-with info2:
-    st.markdown(
-        '<div class="info-card">'
-        '<h3>📏 4</h3>'
-        '<p>Features</p>'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-with info3:
-    st.markdown(
-        f'<div class="info-card">'
-        f'<h3>🌸 {dataset["Species"].nunique()}</h3>'
-        '<p>Flower Classes</p>'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-with info4:
-    st.markdown(
-        '<div class="info-card">'
-        '<h3>🤖 ML</h3>'
-        '<p>Logistic Regression</p>'
-        '</div>',
-        unsafe_allow_html=True
-    )
-
-
-# ---------------------------------------------------
-# FOOTER
-# ---------------------------------------------------
-
-st.write("")
-
-st.markdown(
-    """
-    <div style="
-        text-align:center;
-        color:#64748b;
-        padding:25px;
-        font-size:14px;
-    ">
-        🌸 Iris Flower Classification |
-        Built with Python & Streamlit
-    </div>
-    """,
-    unsafe_allow_html=True
-)
-
+st.caption("Educational project • Original Logistic Regression model • Python & Streamlit")
